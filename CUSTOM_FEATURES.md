@@ -57,10 +57,48 @@ and localized so a rebase onto upstream stays painless.
   uninstall because `%APPDATA%\nitrate-custom` is kept).
 - `installer/nitrate-custom.iss` — Inno Setup per-user installer for these
   builds ("Nitrate Custom", `%LOCALAPPDATA%\Programs\Nitrate Custom`, separate
-  uninstall key, no file associations). Built with:
+  uninstall key, default-app registration — see section 5). Built with:
   `ISCC /DStage=<dir with nitrate.exe + libmpv-2.dll + notices> /DVersion=<v> installer\nitrate-custom.iss`
   Output goes to `dist/` (gitignored). The official NSIS packaging
   (`installer/nitrate.nsi`, `scripts/package.ps1`) is untouched.
+
+## 5. Windows default-player integration (installer-only, fork-only)
+
+Implemented entirely in `installer/nitrate-custom.iss`; no Rust changes.
+The installed exe is `NitrateCustom.exe` so registrations never collide with
+an official Nitrate install.
+
+- Extensions registered: the video extensions in `MEDIA_EXTENSIONS`
+  (`crates/nitrate-app/src/player.rs`) — `mp4 mkv avi mov wmv webm flv m4v
+  mpeg mpg ts m2ts mts ogv 3gp`. If upstream adds or removes a playable
+  extension, update `ExtCSV` in the `[Code]` section to match.
+- Per-user (HKCU) registration done from `[Code]`, not the `[Registry]`
+  section: the Inno Setup 7.1.1 build used on the packaging machine silently
+  drops every `[Registry]` value write (keys created, values missing —
+  minimal repro is a 2-line stock script). `RegWriteStringValue` in `[Code]`
+  writes correctly to the native 64-bit view.
+  Note also: `[Code]` in that build aborts on `;` comment lines inside the
+  section (use `{ }` block comments), and its `RegDeleteValue` takes exactly
+  3 parameters.
+- Written on install (`ssPostInstall`): `Software\Classes\Applications\
+  NitrateCustom.exe` (FriendlyAppName + open command), `Software\Nitrate
+  Custom\Capabilities` (+ `FileAssociations`), the `Nitrate Custom` value in
+  `Software\RegisteredApplications`, and per extension a
+  `Software\Classes\NitrateCustom.<ext>` ProgID (friendly name, DefaultIcon,
+  shell open command `"<exe>" "%1"`), an `OpenWithProgids` value under the
+  shared `Software\Classes\.<ext>` key, and a `FileAssociations` entry.
+  Ends with `SHChangeNotify(SHCNE_ASSOCCHANGED)`.
+- Never writes `UserChoice` / App Paths / HKLM — Windows Settings owns
+  default-app selection. The optional installer tickbox only opens
+  `ms-settings:defaultapps`.
+- Uninstall (`usPostUninstall`) deletes exactly what install created: the
+  ProgID keys, our own `OpenWithProgids` values (never the shared key), the
+  Capabilities subtree, the RegisteredApplications value, and the
+  Applications key. Verified: a sentinel value from another app survives.
+- The app's own CLI parser (`main.rs`) already accepts one quoted file path
+  plus the existing flags, so `"…NitrateCustom.exe" "%1"` needs no Rust
+  change; paths with spaces and Unicode names were verified through the
+  registered command.
 
 ## Files modified
 
@@ -69,6 +107,7 @@ and localized so a rebase onto upstream stays painless.
   tracking, `toggle_play` / `restart`, input wiring.
 - `crates/nitrate-ui/src/lib.rs` — `ended` on `State`/`View` (+ test).
 - `crates/nitrate-ui/src/draw.rs` — replay icon.
+- `installer/nitrate-custom.iss` — default-app registration (section 5).
 - `CUSTOM_FEATURES.md` — this file.
 
 ## Merge notes for upstream syncs
