@@ -33,20 +33,28 @@ const STORE_VERSION: u64 = 1;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
+/// Folder name of the per-user data/config directories. Upstream builds keep
+/// "nitrate"; this fork's custom packages build with NITRATE_APP_DIR set so a
+/// custom install never shares files with an official one.
+const APP_DIR: &str = match option_env!("NITRATE_APP_DIR") {
+    Some(name) => name,
+    None => "nitrate",
+};
+
 /// Per-user local data folder (playback positions, update check stamp).
 pub fn data_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("NITRATE_DATA_DIR").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(dir));
     }
     #[cfg(windows)]
-    let d = std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("nitrate"));
+    let d = std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join(APP_DIR));
     #[cfg(target_os = "macos")]
-    let d = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/nitrate"));
+    let d = std::env::var_os("HOME").map(|p| PathBuf::from(p).join(format!("Library/Application Support/{APP_DIR}")));
     #[cfg(not(any(windows, target_os = "macos")))]
     let d = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
-        .map(|p| p.join("nitrate"));
+        .map(|p| p.join(APP_DIR));
     d
 }
 
@@ -58,14 +66,14 @@ pub fn config_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     let d = std::env::var_os("APPDATA")
         .or_else(|| std::env::var_os("LOCALAPPDATA"))
-        .map(|p| PathBuf::from(p).join("nitrate"));
+        .map(|p| PathBuf::from(p).join(APP_DIR));
     #[cfg(target_os = "macos")]
-    let d = std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Library/Application Support/nitrate"));
+    let d = std::env::var_os("HOME").map(|p| PathBuf::from(p).join(format!("Library/Application Support/{APP_DIR}")));
     #[cfg(not(any(windows, target_os = "macos")))]
     let d = std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
-        .map(|p| p.join("nitrate"));
+        .map(|p| p.join(APP_DIR));
     d
 }
 

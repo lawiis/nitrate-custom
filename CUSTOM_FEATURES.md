@@ -47,6 +47,21 @@ and localized so a rebase onto upstream stays painless.
   video area, so every entry point behaves the same and no handler is
   duplicated.
 
+## 4. Custom packaging (fork-only)
+
+- `crates/nitrate-app/src/storage.rs` — the data/config folder name is now the
+  `APP_DIR` constant: `"nitrate"` by default (upstream behavior unchanged), or
+  the value of the `NITRATE_APP_DIR` compile-time env var. The fork's custom
+  packages build with `NITRATE_APP_DIR=nitrate-custom` so a custom install
+  never shares settings with an official one (persistent volume survives
+  uninstall because `%APPDATA%\nitrate-custom` is kept).
+- `installer/nitrate-custom.iss` — Inno Setup per-user installer for these
+  builds ("Nitrate Custom", `%LOCALAPPDATA%\Programs\Nitrate Custom`, separate
+  uninstall key, no file associations). Built with:
+  `ISCC /DStage=<dir with nitrate.exe + libmpv-2.dll + notices> /DVersion=<v> installer\nitrate-custom.iss`
+  Output goes to `dist/` (gitignored). The official NSIS packaging
+  (`installer/nitrate.nsi`, `scripts/package.ps1`) is untouched.
+
 ## Files modified
 
 - `crates/nitrate-app/src/storage.rs` — volume in `Settings` (+ tests).

@@ -6,3 +6,4 @@
 *.log
 # Local Pair Desk link
 /.pair-desk.json
+/dist/
