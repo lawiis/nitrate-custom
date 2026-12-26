@@ -178,7 +178,9 @@ fn bottom_bar(v: &View, fonts: &Fonts) -> Option<Layer> {
     hover_disc(&mut p, play, v.hover == Some(HoverKind::PlayPause), s);
     let (cx, cy2) = (play.x + play.w / 2.0, play.center_y());
     let icon = solid(rgba(WHITE, 1.0));
-    if v.paused {
+    if v.ended {
+        replay(&mut p, cx, cy2, s);
+    } else if v.paused {
         let mut pb = PathBuilder::new();
         pb.move_to(cx - 6.0 * s, cy2 - 9.0 * s);
         pb.line_to(cx + 10.0 * s, cy2);
@@ -273,6 +275,39 @@ fn speaker(p: &mut Pixmap, cx: f32, cy: f32, s: f32, muted: bool, level: f32) {
         pb.quad_to(cx + 3.0 * s + r * 1.35, cy, cx + 3.0 * s + r * a.cos(), cy + r * a.sin());
         stroke(p, pb.finish(), &paint, 2.0 * s);
     }
+}
+
+/// Replay: a clockwise circular arrow with the tip at the top, matching the
+/// stroked style of the other control icons.
+fn replay(p: &mut Pixmap, cx: f32, cy: f32, s: f32) {
+    let paint = solid(rgba(WHITE, 1.0));
+    let r = 7.5 * s;
+    let step = std::f32::consts::FRAC_PI_2;
+    let k = 4.0 / 3.0 * (step / 2.0).tan() * r;
+    let mut pb = PathBuilder::new();
+    let mut a = 0.0f32;
+    pb.move_to(cx + r, cy);
+    for _ in 0..3 {
+        let a1 = a + step;
+        pb.cubic_to(
+            cx + r * a.cos() - k * a.sin(),
+            cy + r * a.sin() + k * a.cos(),
+            cx + r * a1.cos() + k * a1.sin(),
+            cy + r * a1.sin() - k * a1.cos(),
+            cx + r * a1.cos(),
+            cy + r * a1.sin(),
+        );
+        a = a1;
+    }
+    stroke(p, pb.finish(), &paint, 2.3 * s);
+    // The arrow head follows the tangent at the end of the arc (top, pointing right).
+    let (ex, ey) = (cx + r * a.cos(), cy + r * a.sin());
+    let mut pb = PathBuilder::new();
+    pb.move_to(ex + 5.5 * s, ey);
+    pb.line_to(ex - 0.5 * s, ey - 3.8 * s);
+    pb.line_to(ex - 0.5 * s, ey + 3.8 * s);
+    pb.close();
+    fill(p, pb.finish(), &paint);
 }
 
 fn gear(p: &mut Pixmap, cx: f32, cy: f32, s: f32) {

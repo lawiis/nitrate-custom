@@ -280,6 +280,8 @@ struct App {
     update: Option<nitrate_update::Candidate>,
     store: Option<StoreWorker>,
     saved_settings: Settings,
+    /// The user moved the volume before the saved settings arrived.
+    volume_touched: bool,
     no_resume_override: bool,
     initial_start: Option<f64>,
     pending_start: Option<f64>,
@@ -590,6 +592,7 @@ impl Boot {
             update: None,
             store: self.store,
             saved_settings: Settings::default(),
+            volume_touched: false,
             open_seq: if has_first { FIRST_SEQ } else { 0 },
             loaded_seq: 0,
             current_file: None,
@@ -825,6 +828,7 @@ impl App {
         self.state.message = None;
         self.state.position = start.unwrap_or(0.0);
         self.state.duration = 0.0;
+        self.state.ended = false;
         self.current_file = Some(CurrentFile {
             key,
             loaded: false,
@@ -959,10 +963,37 @@ impl App {
     fn set_volume(&mut self, v: f64) {
         let v = v.clamp(0.0, 130.0);
         self.state.volume = v; // shown at once; mpv confirms through the property
+        self.volume_touched = true;
         self.command(&["set", "volume", &format!("{v:.0}")]);
         if self.state.muted && v > 0.0 {
             self.command(&["set", "mute", "no"]);
         }
+        let saved = v.round().clamp(0.0, storage::MPV_VOLUME_MAX as f64) as u8;
+        if saved != self.saved_settings.volume {
+            self.saved_settings.volume = saved;
+            if let Some(store) = &self.store {
+                store.save_settings(self.saved_settings);
+            }
+        }
+    }
+
+    /// Play or pause; after the end, the start-over is a plain restart.
+    fn toggle_play(&mut self) {
+        if self.state.ended {
+            self.restart(true);
+        } else {
+            self.command(&["cycle", "pause"]);
+        }
+    }
+
+    /// Rewind to the start: the replay button stays paused, the keyboard plays at once.
+    fn restart(&mut self, play: bool) {
+        self.command(&["seek", "0", "absolute"]);
+        self.command(&["set", "pause", if play { "no" } else { "yes" }]);
+        self.state.position = 0.0;
+        self.state.paused = !play;
+        self.state.ended = false;
+        self.activity();
     }
 
     fn activity(&mut self) {
@@ -998,12 +1029,15 @@ impl App {
                         && cur.loaded
                     {
                         cur.eof_reached = true;
+                        self.state.ended = true;
+                        self.activity();
                     }
                     self.flush_current_position(true);
                 }
                 Event::EndFile { reason: EndReason::Error, error } => {
                     self.current_file = None;
                     self.state.opening = false;
+                    self.state.ended = false;
                     let why = error.map(|e| e.message).unwrap_or_else(|| "unknown error".into());
                     self.state.message = Some(format!("Can't play this file: {why}"));
                 }
@@ -1061,7 +1095,12 @@ impl App {
                             false
                         };
                         if reached_now {
+                            self.state.ended = true;
+                            self.activity();
                             self.flush_current_position(true);
+                        } else if !eof && self.state.ended {
+                            // Seeking back from the end restores the normal play button.
+                            self.state.ended = false;
                         }
                     }
                     (P_VID, Value::Int64(vid)) => self.tracks.vid = vid,
@@ -1187,6 +1226,11 @@ impl App {
                 self.saved_settings = settings;
                 if !self.no_resume_override {
                     self.state.resume_playback = settings.resume_playback;
+                }
+                // A stored volume only wins if the user has not touched it yet.
+                if !self.volume_touched && self.state.volume.round() as u8 != settings.volume {
+                    self.state.volume = settings.volume as f64;
+                    self.command(&["set", "volume", &settings.volume.to_string()]);
                 }
             }
             UserEvent::FontsLoaded(fonts) => {
@@ -1319,7 +1363,13 @@ impl App {
                 };
                 let controls_shown = self.state.controls_visible && self.state.has_file;
                 match hit.filter(|_| controls_shown) {
-                    Some(Target::PlayPause) => self.command(&["cycle", "pause"]),
+                    Some(Target::PlayPause) => {
+                        if self.state.ended {
+                            self.restart(false);
+                        } else {
+                            self.command(&["cycle", "pause"]);
+                        }
+                    }
                     Some(Target::Timeline(f)) => {
                         self.state.dragging = Some(Target::Timeline(f));
                         self.state.position = f * self.state.duration;
@@ -1367,7 +1417,7 @@ impl App {
                 let ctrl = self.modifiers.control_key() || (cfg!(target_os = "macos") && self.modifiers.super_key());
                 let shift = self.modifiers.shift_key();
                 match event.logical_key.as_ref() {
-                    Key::Named(NamedKey::Space) => self.command(&["cycle", "pause"]),
+                    Key::Named(NamedKey::Space) => self.toggle_play(),
                     Key::Named(NamedKey::ArrowLeft) => {
                         self.command(&["seek", if shift { "-1" } else { "-5" }, "relative+exact"])
                     }
@@ -1386,7 +1436,7 @@ impl App {
                         ("u", true) if shift => self.install_update(),
                         ("f", false) => self.toggle_fullscreen(),
                         ("m", false) => self.command(&["cycle", "mute"]),
-                        ("k", false) => self.command(&["cycle", "pause"]),
+                        ("k", false) => self.toggle_play(),
                         ("j", false) => self.command(&["seek", "-10", "relative+exact"]),
                         ("l", false) => self.command(&["seek", "10", "relative+exact"]),
                         (".", false) => self.command(&["frame-step"]),
@@ -1405,7 +1455,7 @@ impl App {
             && t.elapsed() >= DOUBLE_CLICK
         {
             self.pending_click = None;
-            self.command(&["cycle", "pause"]);
+            self.toggle_play();
         }
         if self.smoke_until.is_some_and(|t| Instant::now() >= t) {
             self.finish_smoke(event_loop);

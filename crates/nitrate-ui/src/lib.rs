@@ -26,6 +26,8 @@ pub struct State {
     pub position: f64,
     pub duration: f64,
     pub paused: bool,
+    /// The file played to its end: the play button shows replay instead.
+    pub ended: bool,
     /// 0 to 130 (mpv's volume scale).
     pub volume: f64,
     pub muted: bool,
@@ -90,6 +92,7 @@ impl Default for State {
             position: 0.0,
             duration: 0.0,
             paused: false,
+            ended: false,
             volume: 100.0,
             muted: false,
             fullscreen: false,
@@ -299,6 +302,8 @@ pub struct View {
     pub has_file: bool,
     pub opening: bool,
     pub paused: bool,
+    /// The file played to its end: the play button shows replay instead.
+    pub ended: bool,
     pub title: String,
     pub time_text: String,
     /// Progress in whole pixels along the timeline.
@@ -367,6 +372,7 @@ impl View {
             has_file: state.has_file,
             opening: state.opening && !state.has_file,
             paused: state.paused,
+            ended: state.ended,
             title: state.title.clone(),
             time_text: if state.has_file {
                 format!("{} / {}", format_time(state.position, hours), format_time(duration, hours))
@@ -474,6 +480,22 @@ mod tests {
         assert_eq!(with.len(), without.len() + 1);
         let buttons = with.last().expect("the buttons are drawn last");
         assert_eq!((buttons.x as u32 + buttons.width, buttons.y), (800, 0), "flush with the top right corner");
+    }
+
+    #[test]
+    fn the_ended_state_switches_the_play_button_to_replay() {
+        let layout = Layout::new(800, 450, 1.0);
+        let base = State { has_file: true, controls_visible: true, duration: 60.0, ..State::default() };
+        assert!(!View::new(&base, layout).ended);
+        let ended = View::new(&State { ended: true, ..base.clone() }, layout);
+        assert!(ended.ended);
+        let without = paint(&View::new(&base, layout), &Fonts::none());
+        let with = paint(&ended, &Fonts::none());
+        assert_eq!(with.len(), without.len());
+        assert!(
+            with.iter().zip(without.iter()).any(|(a, b)| a.rgba != b.rgba),
+            "the replay icon changes the controls layer"
+        );
     }
 
     #[test]

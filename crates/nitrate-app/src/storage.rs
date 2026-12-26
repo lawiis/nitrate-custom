@@ -105,26 +105,34 @@ pub fn prune_files(dir: &Path, max: usize) -> Result<(), String> {
     Ok(())
 }
 
+/// mpv's `volume` property goes to 130; anything wider would be noise.
+pub const MPV_VOLUME_MAX: u64 = 130;
+
 /// User settings persisted in `settings.json`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     /// Remember and automatically resume each video's playback position.
     pub resume_playback: bool,
+    /// The last volume the user set, 0 to 130 (mpv's scale).
+    pub volume: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { resume_playback: true }
+        Self { resume_playback: true, volume: 100 }
     }
 }
 
 impl Settings {
     pub fn parse(input: &str) -> Self {
         let mut settings = Self::default();
-        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(input)
-            && let Some(resume) = map.get("resume_playback").and_then(Value::as_bool)
-        {
-            settings.resume_playback = resume;
+        if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(input) {
+            if let Some(resume) = map.get("resume_playback").and_then(Value::as_bool) {
+                settings.resume_playback = resume;
+            }
+            if let Some(volume) = map.get("volume").and_then(Value::as_u64) {
+                settings.volume = volume.clamp(0, MPV_VOLUME_MAX) as u8;
+            }
         }
         settings
     }
@@ -147,6 +155,7 @@ impl Settings {
             })
             .unwrap_or_default();
         map.insert("resume_playback".into(), Value::Bool(self.resume_playback));
+        map.insert("volume".into(), Value::from(self.volume as u64));
         let mut json = serde_json::to_string_pretty(&Value::Object(map)).map_err(|e| e.to_string())?;
         json.push('\n');
         write_atomic(path, json.as_bytes())
@@ -508,17 +517,26 @@ mod tests {
         let dir = TempDir::new("settings");
         let path = dir.0.join("settings.json");
 
-        assert_eq!(Settings::load(&path), Settings { resume_playback: true });
+        assert_eq!(Settings::load(&path), Settings { volume: 100, ..Settings::default() });
 
-        fs::write(&path, r#"{"future_option": 42, "resume_playback": false}"#).expect("seed");
-        assert_eq!(Settings::load(&path), Settings { resume_playback: false });
+        fs::write(&path, r#"{"future_option": 42, "resume_playback": false, "volume": 35}"#).expect("seed");
+        assert_eq!(Settings::load(&path), Settings { resume_playback: false, volume: 35 });
 
-        Settings { resume_playback: true }.save(&path).expect("save");
-        assert_eq!(Settings::load(&path), Settings { resume_playback: true });
+        Settings { resume_playback: true, volume: 60 }.save(&path).expect("save");
+        assert_eq!(Settings::load(&path), Settings { resume_playback: true, volume: 60 });
 
         let raw: Value = serde_json::from_str(&fs::read_to_string(&path).expect("read")).expect("json");
         assert_eq!(raw.get("future_option"), Some(&Value::from(42)));
         assert_eq!(raw.get("resume_playback"), Some(&Value::Bool(true)));
+        assert_eq!(raw.get("volume"), Some(&Value::from(60)));
+    }
+
+    #[test]
+    fn settings_volume_is_clamped_to_mpvs_range() {
+        assert_eq!(Settings::parse(r#"{"volume": 150}"#).volume, 130);
+        assert_eq!(Settings::parse(r#"{"volume": -4}"#).volume, 100, "a negative value keeps the default");
+        assert_eq!(Settings::parse(r#"{"volume": "loud"}"#).volume, 100);
+        assert_eq!(Settings::parse("{}").volume, 100);
     }
 
     #[test]
