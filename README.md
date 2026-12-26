@@ -84,3 +84,55 @@ Nitrate loads libmpv at runtime, so building needs no mpv headers. Details: [`do
 ## Licence
 
 Nitrate is released under the [MIT licence](LICENSE). Its Rust dependencies are permissively licensed. libmpv and FFmpeg are separate libraries under the LGPL, loaded at runtime and replaceable; the Windows packages ship libmpv with its notice and licence.
+
+---
+
+## About this repository — Nitrate Custom
+
+This is an independently maintained repository containing a customized
+version of Nitrate with additional features and personal modifications. It
+is not a GitHub fork; the full original history is kept so upstream changes
+can still be merged. Everything described above still applies — the custom
+work is purely additive.
+
+### Custom Modifications
+
+These modifications were made on top of the original project to suit a
+personal workflow. Implementation details, touched files and merge notes
+are in [CUSTOM_FEATURES.md](CUSTOM_FEATURES.md).
+
+- **Persistent volume** — the volume level is saved to the settings file
+  whenever it changes (mouse, keyboard or any other control) and restored
+  on the next start and for every newly opened video. The existing 0–130
+  volume range is unchanged.
+- **Replay button** — when a video reaches its end, the play/pause button
+  in the bottom bar turns into a replay icon. Clicking it seeks back to
+  00:00 and leaves the video paused; pressing play then works normally.
+- **Spacebar replay** — pressing Space after a video finished restarts it
+  from 00:00 and plays immediately. Normal Space play/pause behavior is
+  untouched.
+- **Custom packaging (fork-only)** — builds are published under the name
+  "Nitrate Custom" with their own settings folder (`%APPDATA%\nitrate-custom`
+  via a compile-time `NITRATE_APP_DIR`), so a custom install coexists with
+  an official Nitrate install without sharing anything.
+- **Windows default-player integration** — the fork's Inno Setup installer
+  registers the app per-user for the 15 supported video extensions (ProgIDs,
+  "Open with", Capabilities), so you can pick it yourself in Windows Default
+  Apps. It never changes existing defaults and never touches the protected
+  UserChoice entries.
+
+### Original Project & Credits
+
+This project is based on the original Nitrate media player by
+**rennerdo30**:
+
+- Original repository: <https://github.com/rennerdo30/nitrate>
+- Website: <https://nitrate.renner.dev>
+
+The original Nitrate source code is copyright (c) 2026 rennerdo30 and is
+released under the [MIT licence](LICENSE), which this repository retains
+unchanged. All original authorship, credits and third-party licences
+(libmpv and FFmpeg under the LGPL, permissively licensed Rust
+dependencies) remain acknowledged as in the original project. The custom
+modifications listed above are described in detail in
+[CUSTOM_FEATURES.md](CUSTOM_FEATURES.md).
