@@ -24,8 +24,40 @@ env:
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
+  preflight:
+    name: Check whether the release is already published
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.release.outputs.build }}
+    steps:
+      - name: Check release status
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
+            echo "::error::Expected a version tag such as v1.2.3."
+            exit 1
+          fi
+          if ! response=$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" --jq .draft 2>&1); then
+            if [[ "$response" != *"(HTTP 404)"* ]]; then
+              printf '%s\n' "$response" >&2
+              exit 1
+            fi
+          elif [[ "$response" == "false" ]]; then
+            echo "Release $RELEASE_TAG is already published. Skipping packaging."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
   windows:
     name: Windows setup and zip
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -70,6 +102,8 @@ jobs:
 
   macos:
     name: macOS app, dmg and pkg
+    needs: preflight
+    if: needs.preflight.outputs.build == 'true'
     uses: ./.github/workflows/macos-package.yml
     with:
       ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -165,8 +199,8 @@ jobs:
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             # Never touch a published release; refresh only a draft.
             if [ "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" != "true" ]; then
-              echo "Release $RELEASE_TAG is already published; nothing changed." >&2
-              exit 1
+              echo "Release $RELEASE_TAG was published during packaging. Skipping draft upload."
+              exit 0
             fi
             gh release upload "$RELEASE_TAG" dist/* --clobber
           else
